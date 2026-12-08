@@ -16,6 +16,17 @@ export async function GET(request) {
       );
     }
 
+    // FIXED: Add pagination support to prevent loading all members into memory
+    const url = new URL(request.url);
+    const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10));
+    const limit = Math.min(50, Math.max(1, parseInt(url.searchParams.get('limit') || '20', 10)));
+    const skip = (page - 1) * limit;
+
+    // Get total count for pagination
+    const total = await prisma.user.count({
+      where: { role: 'MEMBER' },
+    });
+
     // Fetch all members (exclude password field)
     const members = await prisma.user.findMany({
       where: {
@@ -35,12 +46,20 @@ export async function GET(request) {
       orderBy: {
         created_at: 'desc',
       },
+      skip,
+      take: limit,
     });
 
     return NextResponse.json(
       {
         members,
         count: members.length,
+        pagination: {
+          page,
+          limit,
+          total,
+          totalPages: Math.ceil(total / limit),
+        },
       },
       { status: 200 }
     );

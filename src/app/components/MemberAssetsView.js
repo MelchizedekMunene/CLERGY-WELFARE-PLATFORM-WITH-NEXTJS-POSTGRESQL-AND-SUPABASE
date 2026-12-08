@@ -55,7 +55,7 @@ function DocumentRow({ doc }) {
 
 function AssetCard({ asset }) {
   const [showDocs, setShowDocs] = useState(false);
-  const publicDocs = asset.documents?.filter(d => !d.is_sensitive || d.url) || [];
+  const publicDocs = asset.documents?.filter(d => !d.is_sensitive && d.url) || [];
   const restrictedDocs = asset.documents?.filter(d => d.is_sensitive && !d.url) || [];
   const totalDocs = asset.documents?.length || 0;
 
@@ -114,9 +114,9 @@ function AssetCard({ asset }) {
       {showDocs && totalDocs > 0 && (
         <div className="border-t border-gray-100 bg-gray-50 px-5 py-4 space-y-2">
           <p className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-3">
-            Documents ({totalDocs})
+            Documents ({publicDocs.length} available{restrictedDocs.length > 0 ? `, ${restrictedDocs.length} restricted` : ''})
           </p>
-          {asset.documents.map(doc => (
+          {publicDocs.map(doc => (
             <DocumentRow key={doc.id} doc={doc} />
           ))}
           {restrictedDocs.length > 0 && (
@@ -136,7 +136,8 @@ export default function MemberAssetsView() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    fetch('/api/assets')
+    // Fetch with documents included since we display them
+    fetch('/api/assets?include=documents')
       .then(res => res.json())
       .then(data => {
         if (data.success) setAssets(data.data || []);

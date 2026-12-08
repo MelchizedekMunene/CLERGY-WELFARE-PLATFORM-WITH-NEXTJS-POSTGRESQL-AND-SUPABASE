@@ -31,6 +31,12 @@ export default function AdminAssetsManager() {
   const [globalError, setGlobalError] = useState('');
   const [globalSuccess, setGlobalSuccess] = useState('');
 
+  // FIXED: Add pagination state
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize] = useState(10);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalAssets, setTotalAssets] = useState(0);
+
   // Create form state
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [formData, setFormData] = useState(EMPTY_FORM);
@@ -45,15 +51,21 @@ export default function AdminAssetsManager() {
   // Expanded asset (shows documents panel)
   const [expandedId, setExpandedId] = useState(null);
 
-  useEffect(() => { fetchAssets(); }, []);
+  useEffect(() => { fetchAssets(currentPage); }, [currentPage]);
 
-  const fetchAssets = async () => {
+  const fetchAssets = async (page = 1) => {
     try {
       setLoading(true);
-      const res = await fetch('/api/assets');
+      // Include documents since this component displays them
+      const res = await fetch(`/api/assets?page=${page}&limit=${pageSize}&include=documents,investments`);
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to load assets');
       setAssets(data.data || []);
+      // Store pagination metadata
+      if (data.pagination) {
+        setTotalPages(data.pagination.totalPages);
+        setTotalAssets(data.pagination.total);
+      }
     } catch (err) {
       setGlobalError(err.message);
     } finally {
@@ -85,8 +97,8 @@ export default function AdminAssetsManager() {
       setGlobalSuccess('Asset created successfully!');
       setFormData(EMPTY_FORM);
       setShowCreateForm(false);
-      await fetchAssets();
-      // Auto-expand newly created asset for immediate document upload
+      // Reset to page 1 to see newly created asset
+      setCurrentPage(1);
       setExpandedId(data.data.id);
       setTimeout(() => setGlobalSuccess(''), 4000);
     } catch (err) {
@@ -123,7 +135,7 @@ export default function AdminAssetsManager() {
 
       setEditingId(null);
       setGlobalSuccess('Asset updated successfully!');
-      await fetchAssets();
+      await fetchAssets(currentPage);
       setTimeout(() => setGlobalSuccess(''), 3000);
     } catch (err) {
       setGlobalError(err.message);
@@ -142,7 +154,11 @@ export default function AdminAssetsManager() {
       if (!res.ok) throw new Error(data.error || 'Failed to delete asset');
       setGlobalSuccess('Asset deleted.');
       if (expandedId === assetId) setExpandedId(null);
-      await fetchAssets();
+      
+      // Pagination logic: if last asset on page, go to previous page
+      const nextPage = assets.length === 1 && currentPage > 1 ? currentPage - 1 : currentPage;
+      setCurrentPage(nextPage);
+      
       setTimeout(() => setGlobalSuccess(''), 3000);
     } catch (err) {
       setGlobalError(err.message);
@@ -157,7 +173,7 @@ export default function AdminAssetsManager() {
       const res = await fetch(`/api/assets/${assetId}/documents/${documentId}`, { method: 'DELETE' });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to delete document');
-      await fetchAssets();
+      await fetchAssets(currentPage);
     } catch (err) {
       setGlobalError(err.message);
     }
@@ -443,7 +459,14 @@ export default function AdminAssetsManager() {
                       <p className="text-sm font-semibold text-gray-700 mb-3">Upload New Document</p>
                       <AssetDocumentUploader
                         assetId={asset.id}
-                        onUploadComplete={() => fetchAssets()}
+                        onUploadComplete={() => {
+                          setGlobalSuccess('Document uploaded successfully!');
+                          setTimeout(() => setGlobalSuccess(''), 3000);
+                          fetchAssets(currentPage);
+                        }}
+                        onError={(errorMsg) => {
+                          setGlobalError(`Upload error: ${errorMsg}`);
+                        }}
                       />
                     </div>
                   </div>
@@ -451,6 +474,46 @@ export default function AdminAssetsManager() {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* FIXED: Pagination Controls */}
+      {!loading && assets.length > 0 && (
+        <div className="bg-white border border-gray-200 rounded-xl p-4 flex items-center justify-between">
+          <div className="text-sm text-gray-600">
+            Showing {(currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, totalAssets)} of {totalAssets} assets
+          </div>
+          <div className="flex gap-2">
+            <button
+              onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+              disabled={currentPage === 1}
+              className="px-3 py-1.5 border border-gray-300 rounded-lg text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition"
+            >
+              ← Previous
+            </button>
+            <div className="flex items-center gap-1">
+              {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
+                <button
+                  key={page}
+                  onClick={() => setCurrentPage(page)}
+                  className={`px-2.5 py-1.5 text-sm rounded-lg transition ${
+                    currentPage === page
+                      ? 'bg-blue-600 text-white font-semibold'
+                      : 'border border-gray-300 text-gray-700 hover:bg-gray-50'
+                  }`}
+                >
+                  {page}
+                </button>
+              ))}
+            </div>
+            <button
+              onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+              disabled={currentPage === totalPages}
+              className="px-3 py-1.5 border border-gray-300 rounded-lg text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition"
+            >
+              Next →
+            </button>
+          </div>
         </div>
       )}
     </div>

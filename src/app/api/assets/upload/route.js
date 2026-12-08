@@ -24,7 +24,13 @@ const BUCKET = 'asset-documents';
 export async function POST(req) {
   try {
     const session = await getCurrentSession();
-    if (!session || session.user.role !== 'ADMIN') {
+    if (!session) {
+      console.warn('POST /api/assets/upload - No session found');
+      return Response.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    
+    if (session.user.role !== 'ADMIN') {
+      console.warn(`POST /api/assets/upload - User role is ${session.user.role}, ADMIN required`);
       return Response.json({ error: 'Unauthorized - Admin only' }, { status: 401 });
     }
 
@@ -33,11 +39,13 @@ export async function POST(req) {
     const assetId = formData.get('assetId');
 
     if (!file || !assetId) {
+      console.warn('POST /api/assets/upload - Missing file or assetId:', { file: !!file, assetId: !!assetId });
       return Response.json({ error: 'Missing file or assetId' }, { status: 400 });
     }
 
     // Validate file type
     if (!ALLOWED_TYPES.includes(file.type)) {
+      console.warn(`POST /api/assets/upload - Invalid file type: ${file.type}`);
       return Response.json(
         { error: `File type not allowed. Accepted: PDF, JPG, PNG, WEBP, DOC, DOCX` },
         { status: 400 }
@@ -46,6 +54,7 @@ export async function POST(req) {
 
     // Validate file size
     if (file.size > MAX_FILE_SIZE_BYTES) {
+      console.warn(`POST /api/assets/upload - File too large: ${file.size} bytes`);
       return Response.json(
         { error: `File too large. Maximum size is ${MAX_FILE_SIZE_MB}MB` },
         { status: 400 }
@@ -79,6 +88,7 @@ export async function POST(req) {
       .from(BUCKET)
       .getPublicUrl(storagePath);
 
+    console.log(`File uploaded successfully: ${storagePath}`);
     return Response.json({
       success: true,
       url: urlData.publicUrl,

@@ -83,18 +83,46 @@ export async function getActiveExpectedContribution(userId, contributionType, as
 }
 
 /**
- * Get all expected contributions for a member
+ * Get all expected contributions for a member (OPTIMIZED: Single batched query instead of 3)
  */
 export async function getMemberExpectedContributions(userId) {
-  const monthly = await getActiveExpectedContribution(userId, 'MONTHLY_CONTRIBUTION');
-  const socialWelfare = await getActiveExpectedContribution(userId, 'SOCIAL_WELFARE');
-  const special = await getActiveExpectedContribution(userId, 'SPECIAL');
+  const activeByType = await getMemberActiveExpectedContributionRecords(userId);
 
   return {
-    MONTHLY_CONTRIBUTION: monthly ? Number(monthly.expected_amount) : 0,
-    SOCIAL_WELFARE: socialWelfare ? Number(socialWelfare.expected_amount) : 0,
-    SPECIAL: special ? Number(special.expected_amount) : 0,
+    MONTHLY_CONTRIBUTION: activeByType.MONTHLY_CONTRIBUTION ? Number(activeByType.MONTHLY_CONTRIBUTION.expected_amount) : 0,
+    SOCIAL_WELFARE: activeByType.SOCIAL_WELFARE ? Number(activeByType.SOCIAL_WELFARE.expected_amount) : 0,
+    SPECIAL: activeByType.SPECIAL ? Number(activeByType.SPECIAL.expected_amount) : 0,
   };
+}
+
+async function getMemberActiveExpectedContributionRecords(userId) {
+  const asOfDate = new Date();
+  
+  // FIXED: Batch all 3 contribution types into a single query
+  const contributions = await prisma.expectedContribution.findMany({
+    where: {
+      user_id: userId,
+      contribution_type: {
+        in: ['MONTHLY_CONTRIBUTION', 'SOCIAL_WELFARE', 'SPECIAL'],
+      },
+      effective_from: { lte: asOfDate },
+      OR: [
+        { effective_until: null },
+        { effective_until: { gte: asOfDate } },
+      ],
+    },
+    orderBy: { effective_from: 'desc' },
+  });
+
+  // Map results by contribution type, taking the most recent of each
+  const byType = {};
+  for (const contribution of contributions) {
+    if (!byType[contribution.contribution_type]) {
+      byType[contribution.contribution_type] = contribution;
+    }
+  }
+
+  return byType;
 }
 
 // ==================== REGISTRATION FEES ====================
@@ -249,6 +277,87 @@ export async function getMemberFinancialSummary(userId) {
     totalContributed,
     totalExpected,
     difference: Number(difference.toFixed(2)),
+  };
+}
+
+/**
+ * Get the member summary and per-type balances using one query per data source.
+ * Expected amounts continue to use the current active expectation, and paid
+ * amounts continue to aggregate all recorded contributions for each type.
+ */
+export async function getMemberFinancialOverview(userId) {
+  const [regFee, activeExpectedByType, contributionTotals] = await Promise.all([
+    getOrCreateRegistrationFee(userId),
+    getMemberActiveExpectedContributionRecords(userId),
+    prisma.contribution.groupBy({
+      by: ['contribution_type'],
+      where: { user_id: userId },
+      _sum: { amount: true },
+    }),
+  ]);
+
+  const paidByType = Object.fromEntries(
+    contributionTotals.map(({ contribution_type, _sum }) => [
+      contribution_type,
+      Number(_sum.amount || 0),
+    ])
+  );
+
+  const types = ['MONTHLY_CONTRIBUTION', 'SOCIAL_WELFARE', 'SPECIAL'];
+  const expectedAmounts = Object.fromEntries(
+    types.map((type) => [
+      type,
+      activeExpectedByType[type] ? Number(activeExpectedByType[type].expected_amount) : 0,
+    ])
+  );
+  const balances = Object.fromEntries(
+    types.map((type) => {
+      const expected = expectedAmounts[type];
+      const hasExpectation = Boolean(activeExpectedByType[type]);
+      const paid = hasExpectation ? paidByType[type] || 0 : 0;
+      const outstanding = expected - paid;
+
+      return [type, {
+        expected,
+        paid,
+        balance: outstanding,
+        outstandingAmount: Math.max(0, outstanding),
+        hasExpectation,
+        ...(hasExpectation && {
+          isFullyPaid: paid >= expected,
+          isOverpaid: paid > expected,
+          overpaidBy: paid > expected ? paid - expected : 0,
+        }),
+      }];
+    })
+  );
+
+  const monthlyTotal = paidByType.MONTHLY_CONTRIBUTION || 0;
+  const socialTotal = paidByType.SOCIAL_WELFARE || 0;
+  const specialTotal = paidByType.SPECIAL || 0;
+  const totalContributed = Number((monthlyTotal + socialTotal + specialTotal).toFixed(2));
+  const totalExpected = types.reduce((total, type) => total + expectedAmounts[type], 0);
+
+  return {
+    memberId: userId,
+    registrationFee: regFee ? Number(regFee.expectedAmount) : 0,
+    registrationFeePaid: regFee ? Number(regFee.amountPaid) : 0,
+    registrationStatus: regFee ? regFee.status : 'PENDING',
+    monthlyContribution: monthlyTotal,
+    monthlyExpected: expectedAmounts.MONTHLY_CONTRIBUTION,
+    socialWelfare: socialTotal,
+    socialExpected: expectedAmounts.SOCIAL_WELFARE,
+    specialContribution: specialTotal,
+    specialExpected: expectedAmounts.SPECIAL,
+    totalContributed,
+    totalExpected,
+    difference: Number((totalExpected - totalContributed).toFixed(2)),
+    balances: {
+      ...balances,
+      totalExpected: types.reduce((total, type) => total + balances[type].expected, 0),
+      totalPaid: types.reduce((total, type) => total + balances[type].paid, 0),
+      totalOutstanding: types.reduce((total, type) => total + balances[type].outstandingAmount, 0),
+    },
   };
 }
 

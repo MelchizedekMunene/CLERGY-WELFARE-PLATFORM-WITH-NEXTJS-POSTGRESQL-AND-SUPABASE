@@ -23,7 +23,7 @@ function formatBytes(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export default function AssetDocumentUploader({ assetId, onUploadComplete }) {
+export default function AssetDocumentUploader({ assetId, onUploadComplete, onError }) {
   const [isDragging, setIsDragging] = useState(false);
   const [queue, setQueue] = useState([]); // { file, isSensitive, status, error, progress }
   const [uploading, setUploading] = useState(false);
@@ -107,7 +107,10 @@ export default function AssetDocumentUploader({ assetId, onUploadComplete }) {
         });
 
         const metaData = await metaRes.json();
-        if (!metaRes.ok) throw new Error(metaData.error || 'Failed to save document record');
+        if (!metaRes.ok) {
+          console.error('Failed to save document metadata:', { status: metaRes.status, error: metaData });
+          throw new Error(metaData.error || 'Failed to save document record');
+        }
 
         setQueue(prev => prev.map(q =>
           q.id === item.id ? { ...q, status: 'done', progress: 100 } : q
@@ -116,9 +119,12 @@ export default function AssetDocumentUploader({ assetId, onUploadComplete }) {
         if (onUploadComplete) onUploadComplete(metaData.data);
 
       } catch (err) {
+        console.error(`Upload error for ${item.file.name}:`, err);
+        const errorMsg = err.message || 'Upload failed';
         setQueue(prev => prev.map(q =>
-          q.id === item.id ? { ...q, status: 'error', error: err.message, progress: 0 } : q
+          q.id === item.id ? { ...q, status: 'error', error: errorMsg, progress: 0 } : q
         ));
+        if (onError) onError(errorMsg);
       }
     }
 

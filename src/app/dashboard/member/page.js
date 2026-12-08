@@ -17,10 +17,37 @@ export default function MemberDashboard() {
   const [isLoading, setIsLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('overview');
   const [refreshKey, setRefreshKey] = useState(0);
+  const [financialData, setFinancialData] = useState(null);
+  const [financialLoading, setFinancialLoading] = useState(true);
+  const [financialError, setFinancialError] = useState('');
 
   const handleRefresh = () => {
     setRefreshKey(prev => prev + 1);
   };
+
+  useEffect(() => {
+    if (!userProfile?.id) return;
+
+    let cancelled = false;
+    const fetchFinancialOverview = async () => {
+      setFinancialLoading(true);
+      setFinancialError('');
+
+      try {
+        const response = await fetch('/api/financial/member-overview', { cache: 'no-store' });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Failed to load financial data');
+        if (!cancelled) setFinancialData(result.data);
+      } catch (error) {
+        if (!cancelled) setFinancialError(error.message || 'Failed to load financial data');
+      } finally {
+        if (!cancelled) setFinancialLoading(false);
+      }
+    };
+
+    fetchFinancialOverview();
+    return () => { cancelled = true; };
+  }, [userProfile?.id, refreshKey]);
 
   useEffect(() => {
     if (status === 'loading') return;
@@ -116,7 +143,7 @@ export default function MemberDashboard() {
                 🎯 Welcome to Your Member Dashboard
               </h2>
               <p className="text-gray-600 mb-4">
-                Your member dashboard is set up and ready to use. Here's what you can do:
+                Your member dashboard is set up and ready to use. Here&apos;s what you can do:
               </p>
               <ul className="space-y-2 text-gray-600 text-sm">
                 <li>✅ <strong>Contributions Tab:</strong> View your financial summary and record your contributions</li>
@@ -130,7 +157,11 @@ export default function MemberDashboard() {
             </div>
 
             {/* Financial Summary */}
-            <MemberFinancialSummary memberId={userProfile?.id} key={refreshKey} />
+            <MemberFinancialSummary
+              data={financialData}
+              loading={financialLoading}
+              error={financialError}
+            />
 
             {/* Upcoming Events Widget */}
             <UpcomingEventsWidget
@@ -166,12 +197,21 @@ export default function MemberDashboard() {
                 </div>
               </div>
               <p className="text-gray-600 mt-3 text-xs">
-                The balance will show you how much you still owe or if you've paid more than expected.
+                The balance will show you how much you still owe or if you&apos;ve paid more than expected.
               </p>
             </div>
 
-            <MemberFinancialSummary memberId={userProfile?.id} key={refreshKey} />
-            <ContributionForm memberId={userProfile?.id} onSuccess={handleRefresh} refreshKey={refreshKey} />
+            <MemberFinancialSummary
+              data={financialData}
+              loading={financialLoading}
+              error={financialError}
+            />
+            <ContributionForm
+              balances={financialData?.balances}
+              balanceLoading={financialLoading}
+              financialError={financialError}
+              onSuccess={handleRefresh}
+            />
           </div>
         )}
 

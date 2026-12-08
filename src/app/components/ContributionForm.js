@@ -1,13 +1,11 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 
-export default function ContributionForm({ memberId, onSuccess, refreshKey = 0 }) {
+export default function ContributionForm({ balances, balanceLoading, financialError, onSuccess }) {
   const [loading, setLoading] = useState(false);
-  const [balanceLoading, setBalanceLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-  const [expectedAmounts, setExpectedAmounts] = useState({});
   const [formData, setFormData] = useState({
     amount: '',
     contribution_type: 'MONTHLY_CONTRIBUTION',
@@ -17,57 +15,6 @@ export default function ContributionForm({ memberId, onSuccess, refreshKey = 0 }
     notes: '',
   });
 
-  // ---------------------------------------------------------------------------
-  // FIX 1 — Wrong fetch URL causing 403 and silent failure:
-  // The form was appending memberId as a query param to /api/financial/balance.
-  // That endpoint's guard blocks non-admin users from passing any memberId param
-  // (even their own id), returning 403. The fetch failed silently, leaving
-  // expectedAmounts empty and every balance field showing "Not set yet".
-  //
-  // The balance route already uses session.user.id when no memberId is given —
-  // which is exactly what a logged-in member needs. We omit the param entirely.
-  //
-  // FIX 2 — Wrong useEffect guard blocking the fetch entirely:
-  // The effect had `if (memberId) fetchExpectedAmounts()` meaning it never ran
-  // if the parent forgot to pass memberId or if it arrived late. Since the API
-  // resolves identity from the session cookie (not the prop), the guard is wrong.
-  // Removed — the effect now always fires on mount and on refreshKey changes.
-  // ---------------------------------------------------------------------------
-  const fetchExpectedAmounts = async () => {
-    setBalanceLoading(true);
-    try {
-      // No memberId param — server resolves identity from session cookie
-      const res = await fetch(`/api/financial/balance?t=${Date.now()}`);
-      const data = await res.json();
-
-      if (!res.ok) {
-        console.error('Balance API error:', data.error, 'status:', res.status);
-        setError(`Could not load expected amounts: ${data.error || res.status}`);
-        setExpectedAmounts({});
-        return;
-      }
-
-      if (data.data) {
-        setExpectedAmounts({
-          MONTHLY_CONTRIBUTION: data.data.MONTHLY_CONTRIBUTION || { expected: 0, paid: 0, outstandingAmount: 0, hasExpectation: false },
-          SOCIAL_WELFARE:       data.data.SOCIAL_WELFARE       || { expected: 0, paid: 0, outstandingAmount: 0, hasExpectation: false },
-          SPECIAL:              data.data.SPECIAL              || { expected: 0, paid: 0, outstandingAmount: 0, hasExpectation: false },
-        });
-      }
-    } catch (err) {
-      console.error('Failed to fetch balances:', err);
-      setError('Network error loading expected amounts. Please refresh.');
-      setExpectedAmounts({});
-    } finally {
-      setBalanceLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    // FIX 2: No guard, no memberId dependency — session handles identity.
-    fetchExpectedAmounts();
-  }, [refreshKey]);
-
   const handleChange = (e) => {
     const { name, value } = e.target;
     if (error) setError('');
@@ -75,7 +22,7 @@ export default function ContributionForm({ memberId, onSuccess, refreshKey = 0 }
   };
 
   // Derived display values for the selected contribution type
-  const balanceData = expectedAmounts[formData.contribution_type] || {
+  const balanceData = balances?.[formData.contribution_type] || {
     expected: 0, paid: 0, outstandingAmount: 0, hasExpectation: false,
   };
   const expectedAmount    = balanceData.expected         || 0;
@@ -122,9 +69,6 @@ export default function ContributionForm({ memberId, onSuccess, refreshKey = 0 }
 
       if (onSuccess) onSuccess(data.data);
 
-      // Refresh balances to reflect the new payment
-      await fetchExpectedAmounts();
-
       setTimeout(() => setSuccess(''), 3000);
     } catch (err) {
       setError(err.message);
@@ -137,9 +81,9 @@ export default function ContributionForm({ memberId, onSuccess, refreshKey = 0 }
     <div className="bg-white p-6 rounded-lg shadow">
       <h2 className="text-2xl font-bold mb-6">Record Contribution</h2>
 
-      {error && (
+      {(error || financialError) && (
         <div className="mb-4 p-4 bg-red-100 border border-red-400 text-red-700 rounded">
-          {error}
+          {error || financialError}
         </div>
       )}
 
@@ -179,6 +123,8 @@ export default function ContributionForm({ memberId, onSuccess, refreshKey = 0 }
             }`}>
               {balanceLoading
                 ? 'Loading...'
+                : financialError
+                  ? 'Unavailable'
                 : !balanceData.hasExpectation
                   ? 'Not set yet'
                   : balanceData.isFullyPaid
@@ -188,6 +134,8 @@ export default function ContributionForm({ memberId, onSuccess, refreshKey = 0 }
             <p className="text-xs mt-1 text-gray-500">
               {balanceLoading
                 ? 'Fetching your balance...'
+                : financialError
+                  ? 'Refresh financial data before recording a contribution.'
                 : !balanceData.hasExpectation
                   ? '⚠️ Ask your admin to set your expected contribution first.'
                   : balanceData.isFullyPaid
@@ -286,7 +234,7 @@ export default function ContributionForm({ memberId, onSuccess, refreshKey = 0 }
 
         <button
           type="submit"
-          disabled={loading || balanceLoading}
+          disabled={loading || balanceLoading || Boolean(financialError)}
           className="w-full bg-blue-600 text-white py-2 rounded hover:bg-blue-700 disabled:opacity-50"
         >
           {loading ? 'Recording...' : 'Record Contribution'}

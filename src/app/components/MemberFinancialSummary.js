@@ -1,40 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-
-export default function MemberFinancialSummary({ memberId, refreshKey = 0 }) {
-  const [summary, setSummary] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-
-  const fetchSummary = async () => {
-    try {
-      setLoading(true);
-      const [summaryRes, balanceRes] = await Promise.all([
-        fetch(`/api/financial/summary/${memberId}?t=${Date.now()}`),
-        fetch(`/api/financial/balance?memberId=${memberId}&t=${Date.now()}`),
-      ]);
-
-      const summaryData = await summaryRes.json();
-      const balanceData = await balanceRes.json();
-
-      if (!summaryRes.ok) throw new Error(summaryData.error || 'Failed to load summary');
-
-      setSummary({
-        ...summaryData.data,
-        // Merge in per-type outstanding balances from the balance endpoint
-        balances: balanceRes.ok ? balanceData.data : null,
-      });
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchSummary();
-  }, [memberId, refreshKey]);
+export default function MemberFinancialSummary({ data, loading, error }) {
+  const summary = data;
 
   if (loading) {
     return <div className="text-center text-gray-500">Loading...</div>;
@@ -67,7 +34,7 @@ export default function MemberFinancialSummary({ memberId, refreshKey = 0 }) {
         <div className="mb-6 p-4 bg-blue-50 border-l-4 border-blue-400 rounded">
           <p className="text-blue-900 font-medium">ℹ️ Awaiting Admin Setup</p>
           <p className="text-blue-700 text-sm mt-1">
-            Your administrator hasn't set expected contribution amounts yet. Once they do, your expected obligations will appear below.
+            Your administrator hasn&apos;t set expected contribution amounts yet. Once they do, your expected obligations will appear below.
           </p>
         </div>
       )}

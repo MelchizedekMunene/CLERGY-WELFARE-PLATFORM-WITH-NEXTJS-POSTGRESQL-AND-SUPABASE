@@ -12,39 +12,102 @@ export async function GET(req) {
       return Response.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const assets = await prisma.asset.findMany({
-      orderBy: { created_at: 'desc' },
-      include: {
-        createdBy: {
-          select: { id: true, full_name: true },
-        },
-        documents: {
-          select: {
-            id: true,
-            filename: true,
-            url: true,
-            is_sensitive: true,
-            created_at: true,
-            uploadedBy: {
-              select: { id: true, full_name: true },
-            },
-          },
-          orderBy: { created_at: 'desc' },
-        },
-        investments: {
-          select: {
-            id: true,
-            total_amount: true,
-            acquired_at: true,
-          },
-        },
+    const url = new URL(req.url);
+    const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10));
+    const limit = Math.min(20, Math.max(1, parseInt(url.searchParams.get('limit') || '10', 10)));
+    const skip = (page - 1) * limit;
+
+    // FIXED: Add optional data fetching to reduce payload
+    // Query param: ?include=documents,investments (comma-separated)
+    // Default behavior: only fetch basic asset info + document/investment counts
+    const includeParam = url.searchParams.get('include') || '';
+    const includeDocuments = includeParam.includes('documents');
+    const includeInvestments = includeParam.includes('investments');
+
+    // Get total count for pagination metadata
+    const total = await prisma.asset.count();
+
+    // Build dynamic include object based on query params
+    const include = {
+      createdBy: {
+        select: { id: true, full_name: true },
       },
+    };
+
+    // Only fetch documents if explicitly requested
+    if (includeDocuments) {
+      include.documents = {
+        select: {
+          id: true,
+          filename: true,
+          url: true,
+          is_sensitive: true,
+          created_at: true,
+          uploadedBy: {
+            select: { id: true, full_name: true },
+          },
+        },
+        orderBy: { created_at: 'desc' },
+      };
+    }
+
+    // Only fetch investments if explicitly requested
+    if (includeInvestments) {
+      include.investments = {
+        select: {
+          id: true,
+          total_amount: true,
+          acquired_at: true,
+        },
+      };
+    }
+
+    const assets = await prisma.asset.findMany({
+      skip,
+      take: limit,
+      orderBy: { created_at: 'desc' },
+      include,
     });
 
-    // For members, strip sensitive document URLs but keep the record visible (Option B)
+    // For assets without documents/investments fetched, add document/investment counts
     let result = assets;
-    if (session.user.role === 'MEMBER') {
-      result = assets.map(asset => ({
+    if (!includeDocuments || !includeInvestments) {
+      const assetIds = assets.map(a => a.id);
+      
+      // Fetch counts if not already included
+      const counts = !includeDocuments || !includeInvestments
+        ? await Promise.all(
+            assetIds.map(async (assetId) => {
+              const counts = {};
+              if (!includeDocuments) {
+                counts.document_count = await prisma.assetDocument.count({
+                  where: { asset_id: assetId },
+                });
+              }
+              if (!includeInvestments) {
+                counts.investment_count = await prisma.assetInvestment.count({
+                  where: { asset_id: assetId },
+                });
+              }
+              return { assetId, ...counts };
+            })
+          )
+        : null;
+
+      if (counts) {
+        const countMap = Object.fromEntries(
+          counts.map(c => [c.assetId, c])
+        );
+        result = assets.map(asset => ({
+          ...asset,
+          ...countMap[asset.id],
+        }));
+      }
+    }
+
+    // For members, strip sensitive document URLs but keep the record visible
+    if (session.user.role === 'MEMBER' && includeDocuments) {
+      result = result.map(asset => ({
         ...asset,
         documents: asset.documents.map(doc => ({
           ...doc,
@@ -53,7 +116,16 @@ export async function GET(req) {
       }));
     }
 
-    return Response.json({ success: true, data: result });
+    return Response.json({
+      success: true,
+      data: result,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit),
+      },
+    });
   } catch (error) {
     console.error('GET /api/assets error:', error);
     return Response.json({ error: error.message }, { status: 500 });

@@ -46,7 +46,13 @@ export async function GET(req, { params }) {
 export async function POST(req, { params }) {
   try {
     const session = await getCurrentSession();
-    if (!session || session.user.role !== 'ADMIN') {
+    if (!session) {
+      console.warn('POST /api/assets/[assetId]/documents - No session found');
+      return Response.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    
+    if (session.user.role !== 'ADMIN') {
+      console.warn(`POST /api/assets/[assetId]/documents - User role is ${session.user.role}, ADMIN required`);
       return Response.json({ error: 'Unauthorized - Admin only' }, { status: 401 });
     }
 
@@ -55,6 +61,7 @@ export async function POST(req, { params }) {
     const { filename, url, is_sensitive } = body;
 
     if (!filename || !url) {
+      console.warn('POST /api/assets/[assetId]/documents - Missing required fields:', { filename: !!filename, url: !!url });
       return Response.json(
         { error: 'Missing required fields: filename, url' },
         { status: 400 }
@@ -63,6 +70,7 @@ export async function POST(req, { params }) {
 
     const asset = await prisma.asset.findUnique({ where: { id: assetId } });
     if (!asset) {
+      console.warn(`POST /api/assets/[assetId]/documents - Asset not found: ${assetId}`);
       return Response.json({ error: 'Asset not found' }, { status: 404 });
     }
 
@@ -79,6 +87,7 @@ export async function POST(req, { params }) {
       },
     });
 
+    console.log(`Document saved successfully: ${document.id} for asset ${assetId}`);
     return Response.json(
       { success: true, data: document, message: 'Document saved successfully' },
       { status: 201 }
