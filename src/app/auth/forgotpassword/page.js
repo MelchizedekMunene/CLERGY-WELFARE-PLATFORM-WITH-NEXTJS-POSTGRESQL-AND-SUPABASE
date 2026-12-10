@@ -1,1 +1,3 @@
-//Password Reset Form
+'use client';
+
+export { default } from '../password-reset/page';

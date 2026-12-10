@@ -69,6 +69,13 @@ export async function PUT(request, { params }) {
     const body = await request.json();
     const { full_name, email, phone, church_name, is_active } = body;
 
+    if (is_active !== undefined && typeof is_active !== 'boolean') {
+      return NextResponse.json(
+        { error: 'is_active must be a boolean' },
+        { status: 400 }
+      );
+    }
+
     // Validate required fields
     if (!full_name?.trim() || !email?.trim() || !phone?.trim() || !church_name?.trim()) {
       return NextResponse.json(
@@ -92,6 +99,15 @@ export async function PUT(request, { params }) {
       );
     }
 
+    const currentMember = await prisma.user.findUnique({
+      where: { id },
+      select: { is_active: true },
+    });
+
+    if (!currentMember) {
+      return NextResponse.json({ error: 'Member not found' }, { status: 404 });
+    }
+
     const updatedMember = await prisma.user.update({
       where: { id },
       data: {
@@ -100,6 +116,10 @@ export async function PUT(request, { params }) {
         phone: phone.trim(),
         church_name: church_name.trim(),
         is_active: is_active !== undefined ? is_active : undefined,
+        auth_version:
+          is_active !== undefined && is_active !== currentMember.is_active
+            ? { increment: 1 }
+            : undefined,
       },
       select: {
         id: true,

@@ -42,6 +42,7 @@ export const authOptions = {
                 church_name: true,
                 role: true,
                 is_active: true,
+                auth_version: true,
                 registration_date: true,
               },
             });
@@ -59,14 +60,7 @@ export const authOptions = {
           }
 
           // STEP 4: Verify user account is active
-          if (!user.is_active) {
-            console.warn(
-              `Login attempt with inactive account: ${credentials.email}`
-            );
-            throw new Error(
-              'Your account is inactive. Please contact the administrator.'
-            );
-          }
+          if (!user.is_active) throw new Error('Invalid email or password');
 
           // STEP 5: Verify password against stored hash
           let isPasswordValid = false;
@@ -89,12 +83,7 @@ export const authOptions = {
 
           // STEP 6: CRITICAL - Verify selected role matches user's actual role
           if (user.role !== credentials.role) {
-            console.warn(
-              `Role mismatch for user ${credentials.email}: expected ${user.role}, got ${credentials.role}`
-            );
-            throw new Error(
-              `You do not have ${credentials.role} access. Your role is: ${user.role}`
-            );
+            throw new Error('Invalid email or password');
           }
 
           // STEP 7: Authentication successful - return user data (excluding password)
@@ -108,6 +97,7 @@ export const authOptions = {
             phone: user.phone,
             church_name: user.church_name,
             role: user.role,
+            auth_version: user.auth_version,
           };
         } catch (error) {
           console.error('Authorization error:', error.message);
@@ -126,8 +116,40 @@ export const authOptions = {
         token.phone = user.phone;
         token.church_name = user.church_name;
         token.role = user.role;
+        token.authVersion = user.auth_version;
         token.iat = Math.floor(Date.now() / 1000);
       }
+
+      if (token.id) {
+        const currentUser = await prisma.user.findUnique({
+          where: { id: token.id },
+          select: {
+            email: true,
+            full_name: true,
+            phone: true,
+            church_name: true,
+            role: true,
+            is_active: true,
+            auth_version: true,
+          },
+        });
+
+        if (
+          !currentUser ||
+          !currentUser.is_active ||
+          currentUser.role !== token.role ||
+          currentUser.auth_version !== token.authVersion
+        ) {
+          return null;
+        }
+
+        token.email = currentUser.email;
+        token.full_name = currentUser.full_name;
+        token.phone = currentUser.phone;
+        token.church_name = currentUser.church_name;
+        token.role = currentUser.role;
+      }
+
       return token;
     },
     async session({ session, token }) {

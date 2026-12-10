@@ -28,12 +28,11 @@ export default function RequestOTPForm({ onSuccess, email: initialEmail = '' }) 
         throw new Error(data.error || 'Failed to send OTP');
       }
 
-      setMessage('✓ OTP sent successfully! Check your email.');
-      setEmail('');
+      setMessage('If an account exists, a reset code has been sent. Check your email.');
       
       // Call parent callback after 1 second
       setTimeout(() => {
-        onSuccess(email);
+        onSuccess(email.trim().toLowerCase());
       }, 1000);
     } catch (err) {
       setError(err.message || 'Failed to send OTP. Please try again.');
@@ -99,7 +98,7 @@ export default function RequestOTPForm({ onSuccess, email: initialEmail = '' }) 
 
         {/* Info Text */}
         <p className="text-center text-sm text-gray-600">
-          Enter your email and we'll send you a 6-digit code to reset your password.
+          Enter your email and we&apos;ll send you a 6-digit code to reset your password.
         </p>
       </form>
     </div>

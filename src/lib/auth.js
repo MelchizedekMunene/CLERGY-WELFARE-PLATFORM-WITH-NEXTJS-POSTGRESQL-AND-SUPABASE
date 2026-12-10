@@ -186,7 +186,10 @@ export async function deactivateUser(userId) {
 
     const user = await prisma.user.update({
       where: { id: userId },
-      data: { is_active: false },
+      data: {
+        is_active: false,
+        auth_version: { increment: 1 },
+      },
       select: {
         id: true,
         email: true,
@@ -217,7 +220,10 @@ export async function activateUser(userId) {
 
     const user = await prisma.user.update({
       where: { id: userId },
-      data: { is_active: true },
+      data: {
+        is_active: true,
+        auth_version: { increment: 1 },
+      },
       select: {
         id: true,
         email: true,

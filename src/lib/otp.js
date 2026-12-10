@@ -6,7 +6,7 @@ import crypto from 'crypto';
  * @returns {string} 6-digit OTP code
  */
 export function generateOTP() {
-  return Math.floor(100000 + Math.random() * 900000).toString();
+  return crypto.randomInt(100000, 1000000).toString();
 }
 
 /**
@@ -15,7 +15,21 @@ export function generateOTP() {
  * @returns {string} Hashed OTP
  */
 export function hashOTP(otp) {
-  return crypto.createHash('sha256').update(otp).digest('hex');
+  const secret = process.env.NEXTAUTH_SECRET;
+  if (!secret) throw new Error('NEXTAUTH_SECRET must be configured');
+  return crypto.createHmac('sha256', secret).update(otp).digest('hex');
+}
+
+export function generateResetToken() {
+  return crypto.randomBytes(32).toString('base64url');
+}
+
+export function hashResetToken(token) {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+export function getResetTokenExpiration() {
+  return new Date(Date.now() + 10 * 60 * 1000);
 }
 
 /**
@@ -25,8 +39,11 @@ export function hashOTP(otp) {
  * @returns {boolean} True if OTP matches hash
  */
 export function verifyOTP(otp, hash) {
+  if (typeof otp !== 'string' || !/^\d{6}$/.test(otp)) return false;
+  if (typeof hash !== 'string' || !/^[a-f0-9]{64}$/.test(hash)) return false;
+
   const computed = hashOTP(otp);
-  return computed === hash;
+  return crypto.timingSafeEqual(Buffer.from(computed, 'hex'), Buffer.from(hash, 'hex'));
 }
 
 /**

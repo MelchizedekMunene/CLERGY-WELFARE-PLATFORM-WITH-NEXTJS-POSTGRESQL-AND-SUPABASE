@@ -1,11 +1,32 @@
-// Email sending utility using SendGrid
-import sgMail from '@sendgrid/mail';
+import { Resend } from 'resend';
 
-// Initialize SendGrid with API key
-sgMail.setApiKey(process.env.SENDGRID_API_KEY);
+function getResendClient() {
+  if (!process.env.RESEND_API_KEY) {
+    throw new Error('RESEND_API_KEY is not configured');
+  }
+
+  return new Resend(process.env.RESEND_API_KEY);
+}
+
+function getSender() {
+  const email = process.env.RESEND_FROM_EMAIL;
+  if (!email) throw new Error('RESEND_FROM_EMAIL is not configured');
+
+  const name = process.env.RESEND_FROM_NAME || 'Clergy Platform';
+  return `${name} <${email}>`;
+}
+
+async function sendEmail(message) {
+  const { error } = await getResendClient().emails.send({
+    ...message,
+    from: getSender(),
+  });
+
+  if (error) throw new Error(error.message);
+}
 
 /**
- * Send OTP via email using SendGrid
+ * Send OTP via email using Resend
  * @param {string} email - Recipient email address
  * @param {string} otp - OTP code to send
  * @param {string} recipientName - Recipient's full name
@@ -20,26 +41,16 @@ export async function sendOTPEmail(email, otp, recipientName = 'User') {
 
     const msg = {
       to: email,
-      from: {
-        email: process.env.SENDGRID_FROM_EMAIL,
-        name: process.env.SENDGRID_FROM_NAME || 'Clergy Platform',
-      },
       subject: 'Clergy Platform - Password Reset Code',
       text: generateOTPEmailText(otp, recipientName),
       html: generateOTPEmailHTML(otp, recipientName),
     };
 
-    const result = await sgMail.send(msg);
-    console.log(`OTP email sent to ${email} via SendGrid`);
+    await sendEmail(msg);
+    console.log(`OTP email sent to ${email} via Resend`);
     return true;
   } catch (error) {
-    console.error('Error sending OTP email via SendGrid:', error);
-    
-    // SendGrid specific error handling
-    if (error.response) {
-      console.error('SendGrid Error Body:', error.response.body);
-    }
-    
+    console.error('Error sending OTP email via Resend:', error);
     throw new Error(`Failed to send OTP email: ${error.message}`);
   }
 }
@@ -188,10 +199,6 @@ export async function sendPasswordResetConfirmationEmail(email, name = 'User') {
   try {
     const msg = {
       to: email,
-      from: {
-        email: process.env.SENDGRID_FROM_EMAIL,
-        name: process.env.SENDGRID_FROM_NAME || 'Clergy Platform',
-      },
       subject: 'Clergy Platform - Password Reset Successful',
       html: `
         <!DOCTYPE html>
@@ -268,16 +275,11 @@ If you didn't make this change, please contact support immediately.
       `,
     };
 
-    await sgMail.send(msg);
-    console.log(`Confirmation email sent to ${email} via SendGrid`);
+    await sendEmail(msg);
+    console.log(`Confirmation email sent to ${email} via Resend`);
     return true;
   } catch (error) {
-    console.error('Error sending confirmation email via SendGrid:', error);
-    
-    if (error.response) {
-      console.error('SendGrid Error Body:', error.response.body);
-    }
-    
+    console.error('Error sending confirmation email via Resend:', error);
     throw error;
   }
 }
@@ -289,16 +291,14 @@ If you didn't make this change, please contact support immediately.
  */
 export async function sendBulkEmails(messages) {
   try {
-    const result = await sgMail.send(messages);
-    console.log(`Bulk emails sent via SendGrid: ${messages.length} messages`);
+    const { error } = await getResendClient().batch.send(
+      messages.map((message) => ({ ...message, from: getSender() }))
+    );
+    if (error) throw new Error(error.message);
+    console.log(`Bulk emails sent via Resend: ${messages.length} messages`);
     return true;
   } catch (error) {
-    console.error('Error sending bulk emails via SendGrid:', error);
-    
-    if (error.response) {
-      console.error('SendGrid Error Body:', error.response.body);
-    }
-    
+    console.error('Error sending bulk emails via Resend:', error);
     throw error;
   }
 }

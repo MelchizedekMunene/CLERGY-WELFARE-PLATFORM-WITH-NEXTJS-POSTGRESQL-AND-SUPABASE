@@ -43,6 +43,7 @@ model User {
   full_name         String
   role              Role           @default(MEMBER)
   password          String
+  auth_version      Int            @default(0)
   church_name       String
   registration_date DateTime
   is_active         Boolean        @default(true)
@@ -58,6 +59,7 @@ model User {
   recordedContribs  Contribution[] @relation("RecordedContributions")
   uploadedDocuments AssetDocument[]
   assetInvestments  AssetInvestment[]
+  passwordResets    PasswordReset[]
   // Note: removed loan relations; added asset relations below as needed
 
   @@map("users")
@@ -188,15 +190,32 @@ model Event {
 
 model PasswordReset {
   id            String    @id @default(uuid()) @db.Uuid
+  user_id       String?   @db.Uuid
   email         String    @db.VarChar(255)
   otp_token     String    @db.VarChar(255)
   is_used       Boolean   @default(false)
+  otp_attempts  Int       @default(0)
   expires_at    DateTime
   created_at    DateTime  @default(now())
   verified_at   DateTime?
+  reset_token_hash String? @unique @db.VarChar(64)
+  reset_expires_at DateTime?
+  user          User?     @relation(fields: [user_id], references: [id], onDelete: Cascade)
 
+  @@index([user_id])
   @@index([email])
   @@index([otp_token])
   @@index([expires_at])
   @@map("password_resets")
+}
+
+model AuthRateLimit {
+  key_hash         String   @id @db.VarChar(64)
+  attempts         Int
+  window_started_at DateTime
+  expires_at       DateTime
+  created_at       DateTime @default(now())
+
+  @@index([expires_at])
+  @@map("auth_rate_limits")
 }

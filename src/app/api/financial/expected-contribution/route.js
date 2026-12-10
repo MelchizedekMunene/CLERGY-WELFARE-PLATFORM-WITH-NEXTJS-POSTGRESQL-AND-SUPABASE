@@ -13,6 +13,10 @@ export async function GET(req) {
     const memberId = url.searchParams.get('memberId');
 
     if (memberId) {
+      if (session.user.role !== 'ADMIN' && session.user.id !== memberId) {
+        return Response.json({ error: 'Forbidden' }, { status: 403 });
+      }
+
       // Get expected contributions for a specific member
       const expected = await getMemberExpectedContributions(memberId);
       return Response.json({ success: true, data: expected });
